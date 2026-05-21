@@ -8,7 +8,17 @@ type Ctx = {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (data: { email: string; password: string; fullName: string; phone?: string; role: "customer" | "owner" }) => Promise<User>;
+  register: (data: {
+    email: string;
+    password: string;
+    fullName: string;
+    phone?: string;
+    role: "customer" | "owner";
+    licenseNumber: string;
+    licenseFrontUrl: string;
+    licenseBackUrl: string;
+    selfieUrl: string;
+  }) => Promise<User>;
   logout: () => void;
 };
 
@@ -20,10 +30,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const t = localStorage.getItem("token");
-    if (!t) { setLoading(false); return; }
-    setToken(t);
-    api.me(t).then(setUser).catch(() => localStorage.removeItem("token")).finally(() => setLoading(false));
+    let cancelled = false;
+    const stored = localStorage.getItem("token");
+
+    if (!stored) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) setLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void api
+      .me(stored)
+      .then((u) => {
+        if (!cancelled) {
+          setToken(stored);
+          setUser(u);
+        }
+      })
+      .catch(() => localStorage.removeItem("token"))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const save = (t: string, u: User) => {
@@ -38,7 +72,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return u;
   };
 
-  const register = async (data: { email: string; password: string; fullName: string; phone?: string; role: "customer" | "owner" }) => {
+  const register = async (data: {
+    email: string;
+    password: string;
+    fullName: string;
+    phone?: string;
+    role: "customer" | "owner";
+    licenseNumber: string;
+    licenseFrontUrl: string;
+    licenseBackUrl: string;
+    selfieUrl: string;
+  }) => {
     const { token: t, user: u } = await api.register(data);
     save(t, u);
     return u;

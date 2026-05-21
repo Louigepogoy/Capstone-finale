@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { sql } from "../db/pool.js";
 import { auth, role } from "../middleware/auth.js";
+import { requireVerifiedUser } from "../middleware/verified.js";
 
 const router = Router();
 
@@ -58,7 +59,7 @@ router.get("/", auth, async (req, res) => {
   res.json(rows.map(map));
 });
 
-router.post("/", auth, role("customer"), async (req, res) => {
+router.post("/", auth, role("customer"), requireVerifiedUser, async (req, res) => {
   try {
     const d = z
       .object({

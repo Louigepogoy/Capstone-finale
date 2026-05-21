@@ -14,6 +14,12 @@ async function main() {
       full_name VARCHAR(255) NOT NULL,
       phone VARCHAR(50),
       role VARCHAR(20) NOT NULL CHECK (role IN ('customer', 'owner', 'admin')),
+      license_number VARCHAR(50),
+      license_front_url TEXT,
+      license_back_url TEXT,
+      selfie_url TEXT,
+      verification_status VARCHAR(20) DEFAULT 'pending'
+        CHECK (verification_status IN ('pending','verified','rejected')),
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `;
@@ -29,6 +35,11 @@ async function main() {
       daily_rate DECIMAL(10,2) NOT NULL,
       description TEXT,
       image_url TEXT,
+      photo_owner_selfie TEXT,
+      photo_front TEXT,
+      photo_back TEXT,
+      photo_interior TEXT,
+      photo_extra TEXT,
       status VARCHAR(20) DEFAULT 'pending'
         CHECK (status IN ('pending','approved','rejected','unavailable')),
       created_at TIMESTAMPTZ DEFAULT NOW()
@@ -50,14 +61,28 @@ async function main() {
     )
   `;
 
+  // migrate existing DBs
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS license_number VARCHAR(50)`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS license_front_url TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS license_back_url TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS selfie_url TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) DEFAULT 'pending'`;
+  await sql`ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS photo_owner_selfie TEXT`;
+  await sql`ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS photo_front TEXT`;
+  await sql`ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS photo_back TEXT`;
+  await sql`ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS photo_interior TEXT`;
+  await sql`ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS photo_extra TEXT`;
+
   const admins = await sql`SELECT id FROM users WHERE role = 'admin' LIMIT 1`;
   if (!admins.length) {
     const hash = await bcrypt.hash("admin123", 10);
     await sql`
-      INSERT INTO users (email, password_hash, full_name, role)
-      VALUES ('admin@jlrfleetlink.com', ${hash}, 'System Admin', 'admin')
+      INSERT INTO users (email, password_hash, full_name, role, verification_status)
+      VALUES ('admin@jlrfleetlink.com', ${hash}, 'System Admin', 'admin', 'verified')
     `;
     console.log("Admin: admin@jlrfleetlink.com / admin123");
+  } else {
+    await sql`UPDATE users SET verification_status = 'verified' WHERE role = 'admin'`;
   }
 
   console.log("Database ready.");

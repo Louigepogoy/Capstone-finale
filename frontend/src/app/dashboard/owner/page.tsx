@@ -1,89 +1,79 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { api, Booking, Vehicle } from "@/lib/api";
+import { useApiLoad } from "@/hooks/use-api-load";
 import { Guard } from "@/components/guard";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DashboardShell, StatCard } from "@/components/dashboard-shell";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import { ErrorBanner } from "@/components/error-banner";
+import { formatPHPPerDay } from "@/lib/currency";
 
-function OwnerDash() {
+function OwnerOverview() {
   const { user, token } = useAuth();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [form, setForm] = useState({ make: "", model: "", year: "2024", licensePlate: "", dailyRate: "", description: "" });
 
-  async function load() {
-    if (!token || !user) return;
-    const [v, b] = await Promise.all([
-      api.vehicles({ ownerId: String(user.id) }),
-      api.bookings(token),
-    ]);
-    setVehicles(v);
-    setBookings(b);
-  }
+  const { data, loading, error } = useApiLoad(
+    async () => {
+      if (!token || !user) return { vehicles: [] as Vehicle[], bookings: [] as Booking[] };
+      const [vehicles, bookings] = await Promise.all([
+        api.vehicles({ ownerId: String(user.id) }),
+        api.bookings(token),
+      ]);
+      return { vehicles, bookings };
+    },
+    [token, user?.id],
+    { vehicles: [], bookings: [] }
+  );
 
-  useEffect(() => { load(); }, [token, user]);
-
-  async function addVehicle(e: React.FormEvent) {
-    e.preventDefault();
-    if (!token) return;
-    await api.addVehicle(token, { ...form, year: Number(form.year), dailyRate: Number(form.dailyRate) });
-    setForm({ make: "", model: "", year: "2024", licensePlate: "", dailyRate: "", description: "" });
-    load();
-  }
+  const { vehicles, bookings } = data;
+  const approved = vehicles.filter((v) => v.status === "approved").length;
+  const pending = vehicles.filter((v) => v.status === "pending").length;
+  const pendingBookings = bookings.filter((b) => b.status === "pending").length;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10">
-      <h1 className="text-2xl font-bold text-white">Owner Dashboard</h1>
+    <DashboardShell role="owner" title="Owner Dashboard" subtitle="Manage your fleet and rental requests">
+      {loading && <p className="text-zinc-400">Loading...</p>}
+      <ErrorBanner message={error} />
 
-      <Card className="mt-6">
-        <CardHeader><CardTitle>Add Vehicle</CardTitle></CardHeader>
-        <CardContent>
-          <form onSubmit={addVehicle} className="grid gap-3 sm:grid-cols-2">
-            <div><Label>Make</Label><Input value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required /></div>
-            <div><Label>Model</Label><Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} required /></div>
-            <div><Label>Year</Label><Input value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} required /></div>
-            <div><Label>Plate</Label><Input value={form.licensePlate} onChange={(e) => setForm({ ...form, licensePlate: e.target.value })} required /></div>
-            <div><Label>Daily $</Label><Input value={form.dailyRate} onChange={(e) => setForm({ ...form, dailyRate: e.target.value })} required /></div>
-            <div className="sm:col-span-2"><Label>Description</Label><Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-            <Button type="submit" className="sm:col-span-2">Submit for Approval</Button>
-          </form>
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <StatCard label="Total vehicles" value={vehicles.length} />
+        <StatCard label="Approved" value={approved} />
+        <StatCard label="Awaiting approval" value={pending} />
+        <StatCard label="New booking requests" value={pendingBookings} />
+      </div>
 
-      <h2 className="mt-10 text-lg font-semibold text-white">My Vehicles</h2>
+      <div className="mt-8 flex flex-wrap gap-3">
+        <Link href="/dashboard/owner/vehicles"><Button>Browse my fleet</Button></Link>
+        <Link href="/dashboard/owner/add"><Button variant="outline" className="text-zinc-200">Add vehicle</Button></Link>
+        <Link href="/dashboard/owner/bookings"><Button variant="outline" className="text-zinc-200">Bookings</Button></Link>
+      </div>
+
+      <h2 className="mt-10 text-lg font-semibold text-white">Your vehicles (preview)</h2>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {vehicles.map((v) => (
-          <Card key={v.id}><CardContent className="pt-4 flex justify-between">
-            <span>{v.year} {v.make} {v.model}</span><Badge status={v.status} />
-          </CardContent></Card>
+        {vehicles.slice(0, 4).map((v) => (
+          <Card key={v.id}>
+            <CardContent className="flex items-center justify-between pt-4">
+              <div>
+                <p className="font-medium text-white">{v.year} {v.make} {v.model}</p>
+                <p className="text-sm text-zinc-500">{formatPHPPerDay(Number(v.dailyRate))} · {v.licensePlate}</p>
+              </div>
+              <Badge status={v.status} />
+            </CardContent>
+          </Card>
         ))}
+        {!vehicles.length && <p className="text-zinc-500">No vehicles yet. Add your first listing.</p>}
       </div>
-
-      <h2 className="mt-10 text-lg font-semibold text-white">Bookings</h2>
-      <div className="mt-4 space-y-3">
-        {bookings.map((b) => (
-          <Card key={b.id}><CardContent className="pt-4 flex flex-wrap justify-between gap-2">
-            <span>{b.vehicleMake} {b.vehicleModel} — {b.customerName} · ${b.totalPrice} <Badge status={b.status} /></span>
-            {token && b.status === "pending" && (
-              <span className="flex gap-2">
-                <Button size="sm" onClick={() => api.setBookingStatus(token, b.id, "confirmed").then(load)}>Confirm</Button>
-                <Button size="sm" variant="danger" onClick={() => api.setBookingStatus(token, b.id, "cancelled").then(load)}>Decline</Button>
-              </span>
-            )}
-            {token && b.status === "confirmed" && <Button size="sm" onClick={() => api.setBookingStatus(token, b.id, "active").then(load)}>Active</Button>}
-            {token && b.status === "active" && <Button size="sm" onClick={() => api.setBookingStatus(token, b.id, "completed").then(load)}>Complete</Button>}
-          </CardContent></Card>
-        ))}
-      </div>
-    </div>
+    </DashboardShell>
   );
 }
 
 export default function Page() {
-  return <Guard role="owner"><OwnerDash /></Guard>;
+  return (
+    <Guard role="owner">
+      <OwnerOverview />
+    </Guard>
+  );
 }

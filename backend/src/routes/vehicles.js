@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { sql } from "../db/pool.js";
 import { auth, role } from "../middleware/auth.js";
+import { requireVerifiedUser } from "../middleware/verified.js";
 
 const router = Router();
 
@@ -13,10 +14,21 @@ const schema = z.object({
   color: z.string().optional(),
   dailyRate: z.coerce.number().positive(),
   description: z.string().optional(),
-  imageUrl: z.string().optional(),
+  photoOwnerSelfie: z.string().url(),
+  photoFront: z.string().url(),
+  photoBack: z.string().url(),
+  photoInterior: z.string().url(),
+  photoExtra: z.string().url(),
 });
 
 function map(v) {
+  const photos = {
+    ownerSelfie: v.photo_owner_selfie,
+    front: v.photo_front || v.image_url,
+    back: v.photo_back,
+    interior: v.photo_interior,
+    extra: v.photo_extra,
+  };
   return {
     id: v.id,
     ownerId: v.owner_id,
@@ -28,59 +40,76 @@ function map(v) {
     color: v.color,
     dailyRate: Number(v.daily_rate),
     description: v.description,
-    imageUrl: v.image_url,
+    imageUrl: photos.front,
+    photos,
     status: v.status,
+    available: v.available !== false,
   };
 }
 
 router.get("/", async (req, res) => {
   try {
-    const { status, ownerId, search } = req.query;
-    let rows;
+    const status = req.query.status || "approved";
+    const ownerId = req.query.ownerId ? Number(req.query.ownerId) : null;
+    const search = req.query.search ? `%${req.query.search}%` : null;
+    const startDate = req.query.startDate || null;
+    const endDate = req.query.endDate || null;
+    const sort = req.query.sort || "price_asc";
+    const minPrice = req.query.minPrice ? Number(req.query.minPrice) : null;
+    const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
 
-    if (search && status && ownerId) {
-      const term = `%${search}%`;
+    const onlyAvailable = !!(startDate && endDate);
+
+    let rows;
+    if (onlyAvailable) {
       rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
-        JOIN users u ON u.id = v.owner_id
-        WHERE v.status = ${status} AND v.owner_id = ${Number(ownerId)}
-          AND (v.make ILIKE ${term} OR v.model ILIKE ${term})
-        ORDER BY v.id DESC
-      `;
-    } else if (search && status) {
-      const term = `%${search}%`;
-      rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
+        SELECT v.*, u.full_name AS owner_name, true AS available
+        FROM vehicles v
         JOIN users u ON u.id = v.owner_id
         WHERE v.status = ${status}
-          AND (v.make ILIKE ${term} OR v.model ILIKE ${term})
-        ORDER BY v.id DESC
+          AND (${ownerId}::int IS NULL OR v.owner_id = ${ownerId})
+          AND (${search}::text IS NULL OR v.make ILIKE ${search} OR v.model ILIKE ${search} OR v.license_plate ILIKE ${search})
+          AND (${minPrice}::float IS NULL OR v.daily_rate >= ${minPrice})
+          AND (${maxPrice}::float IS NULL OR v.daily_rate <= ${maxPrice})
+          AND NOT EXISTS (
+            SELECT 1 FROM bookings b
+            WHERE b.vehicle_id = v.id
+              AND b.status IN ('pending','confirmed','active')
+              AND b.start_date <= ${endDate}::date AND b.end_date >= ${startDate}::date
+          )
+        ORDER BY v.daily_rate ASC
       `;
-    } else if (status && ownerId) {
+    } else if (sort === "price_desc") {
       rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
-        JOIN users u ON u.id = v.owner_id
-        WHERE v.status = ${status} AND v.owner_id = ${Number(ownerId)}
-        ORDER BY v.id DESC
-      `;
-    } else if (status) {
-      rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
-        JOIN users u ON u.id = v.owner_id
+        SELECT v.*, u.full_name AS owner_name, true AS available
+        FROM vehicles v JOIN users u ON u.id = v.owner_id
         WHERE v.status = ${status}
-        ORDER BY v.id DESC
+          AND (${ownerId}::int IS NULL OR v.owner_id = ${ownerId})
+          AND (${search}::text IS NULL OR v.make ILIKE ${search} OR v.model ILIKE ${search} OR v.license_plate ILIKE ${search})
+          AND (${minPrice}::float IS NULL OR v.daily_rate >= ${minPrice})
+          AND (${maxPrice}::float IS NULL OR v.daily_rate <= ${maxPrice})
+        ORDER BY v.daily_rate DESC
       `;
-    } else if (ownerId) {
+    } else if (sort === "price_asc") {
       rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
-        JOIN users u ON u.id = v.owner_id
-        WHERE v.owner_id = ${Number(ownerId)}
-        ORDER BY v.id DESC
+        SELECT v.*, u.full_name AS owner_name, true AS available
+        FROM vehicles v JOIN users u ON u.id = v.owner_id
+        WHERE v.status = ${status}
+          AND (${ownerId}::int IS NULL OR v.owner_id = ${ownerId})
+          AND (${search}::text IS NULL OR v.make ILIKE ${search} OR v.model ILIKE ${search} OR v.license_plate ILIKE ${search})
+          AND (${minPrice}::float IS NULL OR v.daily_rate >= ${minPrice})
+          AND (${maxPrice}::float IS NULL OR v.daily_rate <= ${maxPrice})
+        ORDER BY v.daily_rate ASC
       `;
     } else {
       rows = await sql`
-        SELECT v.*, u.full_name AS owner_name FROM vehicles v
-        JOIN users u ON u.id = v.owner_id
+        SELECT v.*, u.full_name AS owner_name, true AS available
+        FROM vehicles v JOIN users u ON u.id = v.owner_id
+        WHERE v.status = ${status}
+          AND (${ownerId}::int IS NULL OR v.owner_id = ${ownerId})
+          AND (${search}::text IS NULL OR v.make ILIKE ${search} OR v.model ILIKE ${search} OR v.license_plate ILIKE ${search})
+          AND (${minPrice}::float IS NULL OR v.daily_rate >= ${minPrice})
+          AND (${maxPrice}::float IS NULL OR v.daily_rate <= ${maxPrice})
         ORDER BY v.id DESC
       `;
     }
@@ -93,24 +122,37 @@ router.get("/", async (req, res) => {
 
 router.get("/:id", async (req, res) => {
   const id = Number(req.params.id);
+  const { startDate, endDate } = req.query;
   const [row] = await sql`
-    SELECT v.*, u.full_name AS owner_name FROM vehicles v
-    JOIN users u ON u.id = v.owner_id WHERE v.id = ${id}
+    SELECT v.*, u.full_name AS owner_name,
+      CASE WHEN ${startDate}::text IS NULL OR ${endDate}::text IS NULL THEN true
+      ELSE NOT EXISTS (
+        SELECT 1 FROM bookings b WHERE b.vehicle_id = v.id
+          AND b.status IN ('pending','confirmed','active')
+          AND b.start_date <= ${endDate}::date AND b.end_date >= ${startDate}::date
+      ) END AS available
+    FROM vehicles v JOIN users u ON u.id = v.owner_id WHERE v.id = ${id}
   `;
   if (!row) return res.status(404).json({ error: "Not found" });
   res.json(map(row));
 });
 
-router.post("/", auth, role("owner"), async (req, res) => {
+router.post("/", auth, role("owner"), requireVerifiedUser, async (req, res) => {
   try {
     const d = schema.parse(req.body);
     const [row] = await sql`
-      INSERT INTO vehicles (owner_id, make, model, year, license_plate, color, daily_rate, description, image_url)
-      VALUES (${req.user.id}, ${d.make}, ${d.model}, ${d.year}, ${d.licensePlate}, ${d.color || null},
-        ${d.dailyRate}, ${d.description || null}, ${d.imageUrl || null})
+      INSERT INTO vehicles (
+        owner_id, make, model, year, license_plate, color, daily_rate, description,
+        image_url, photo_owner_selfie, photo_front, photo_back, photo_interior, photo_extra
+      )
+      VALUES (
+        ${req.user.id}, ${d.make}, ${d.model}, ${d.year}, ${d.licensePlate}, ${d.color || null},
+        ${d.dailyRate}, ${d.description || null}, ${d.photoFront},
+        ${d.photoOwnerSelfie}, ${d.photoFront}, ${d.photoBack}, ${d.photoInterior}, ${d.photoExtra}
+      )
       RETURNING *
     `;
-    res.status(201).json(map(row));
+    res.status(201).json(map({ ...row, owner_name: null }));
   } catch (e) {
     res.status(400).json({ error: e.errors?.[0]?.message || e.message });
   }

@@ -2,7 +2,19 @@
 
 Express.js API + Next.js (shadcn-style UI) + Neon PostgreSQL.
 
-## Quick start
+## Easiest way (Windows)
+
+1. Double-click **`START-ALL.bat`** in the Capstone folder  
+2. Wait ~10 seconds (two black windows stay open — do not close them)  
+3. Open browser → **http://localhost:3000**
+
+Or run separately:
+- **`START-BACKEND.bat`** — API (required for login/data)
+- **`START-WEBSITE.bat`** — the website you see in browser
+
+## Manual way (Terminal)
+
+**Important:** `npm run dev` must run inside `backend` OR `frontend` folder — not the main Capstone folder.
 
 **Terminal 1 — Backend**
 ```bash
@@ -19,7 +31,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3000**
+Open **http://localhost:3000** in Chrome or Edge
 
 ## Default admin
 - Email: `admin@jlrfleetlink.com`
